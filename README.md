@@ -1,5 +1,7 @@
 # tarminal.nvim
 
+https://github.com/user-attachments/assets/d9bab587-037f-4c39-91a1-faa53a60a678
+
 A terminal runner and REPL for Neovim.
 
 It finds file locations in terminal output, lets you jump between errors, runs
