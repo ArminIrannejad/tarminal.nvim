@@ -89,7 +89,8 @@ require("tarminal").setup({
   runners = {
     c = "clang -Wall -Wextra",
     python = function(ctx)
-      return "python " .. vim.fn.shellescape(ctx.file)
+      local cmd = vim.fs.root(ctx.file, "uv.lock") and "uv run" or "python"
+      return cmd .. " " .. vim.fn.shellescape(ctx.file)
     end,
   },
   repls = {
