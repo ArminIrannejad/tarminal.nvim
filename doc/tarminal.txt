@@ -119,6 +119,8 @@ the window to show it in, for a tab or anything else: >lua
       return vim.api.nvim_get_current_win()
     end,
 <
+An already visible terminal is reused even from another tab. Jumping to
+an error can return to the last code window in that tab or another tab.
                                                       *tarminal-toggle*
 Toggling hides every tarminal window, the shell and any REPLs, in every
 tab, and remembers where each one was: the side and size of a split, or
