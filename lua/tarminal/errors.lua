@@ -172,9 +172,10 @@ local KEEP = { terminal = true, quickfix = true, help = true, prompt = true }
 
 -- an oil/dirvish-style window is still a file window
 -- reuse it rather than splitting a third window in
-local function reusable(win)
+local function reusable(win, tab)
   return win ~= 0
     and vim.api.nvim_win_is_valid(win)
+    and (not tab or vim.api.nvim_win_get_tabpage(win) == tab)
     and vim.api.nvim_win_get_config(win).relative == ""
     and not KEEP[vim.bo[vim.api.nvim_win_get_buf(win)].buftype]
 end
@@ -187,16 +188,20 @@ local function pick_code_win()
   end
   wins[#wins + 1] = vim.fn.win_getid(vim.fn.winnr("#"))
   vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
-  -- a real file window first then any reusable one
+  local tab = vim.api.nvim_get_current_tabpage()
+  -- a real file window first then any reusable one in this tab
   for _, win in ipairs(wins) do
-    if reusable(win) and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "" then
+    if reusable(win, tab) and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "" then
       return win
     end
   end
   for _, win in ipairs(wins) do
-    if reusable(win) then
+    if reusable(win, tab) then
       return win
     end
+  end
+  if state._last_code_win and reusable(state._last_code_win) then
+    return state._last_code_win
   end
 end
 
