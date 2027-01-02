@@ -646,6 +646,35 @@ describe("tarminal run", function()
     vim.fn.delete(script)
   end)
 
+  for _, state in ipairs({ "fresh", "idle" }) do
+    it("refuses a second run right after the first with a " .. state .. " shell", function()
+      if vim.fn.executable("bash") == 0 then
+        return
+      end
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      if state == "idle" then
+        tarminal.exec("echo tarminal_warm", true)
+        assert.is_true(wait_run_finished(find_term_buf(), 1, "tarminal_warm"))
+      end
+      local warned
+      local orig = vim.notify
+      vim.notify = function(msg) ---@diagnostic disable-line: duplicate-set-field
+        warned = msg
+      end
+      tarminal.exec("sleep 0.2; echo tarminal_first", true)
+      local first_id = tarminal._run_id
+      tarminal.exec("echo tarminal_second", true)
+      vim.notify = orig
+      assert.equals(first_id, tarminal._run_id)
+      assert.is_truthy(warned and warned:find("busy", 1, true))
+      local term_buf = find_term_buf()
+      assert.is_true(vim.wait(8000, function()
+        return helpers.output_count(term_buf, "tarminal_first") == 1
+      end, 20))
+      assert.equals(0, helpers.output_count(term_buf, "tarminal_second"))
+    end)
+  end
+
   it("drops input typed at the prompt before sending a run", function()
     -- both the busy probe and ^C line editing need a job-control shell
     if vim.fn.executable("bash") == 0 then
@@ -1306,6 +1335,56 @@ describe("tarminal run", function()
       assert.equals(2, helpers.output_count(term_buf, "tarminal_hooked"))
     end)
   end
+
+  -- a bash whose rc waits without a child process
+  local function with_bashrc(rc, fn)
+    if vim.fn.executable("bash") == 0 then
+      return
+    end
+    local home, old_home = vim.fn.tempname(), vim.env.HOME
+    vim.fn.mkdir(home, "p")
+    vim.fn.system({ "mkfifo", home .. "/fifo" })
+    vim.fn.writefile({ "nap() { read -t 1 <>~/fifo; }", "PS1='ready> '", rc }, home .. "/.bashrc")
+    vim.env.HOME = home
+    local ok, err = pcall(fn)
+    vim.env.HOME = old_home
+    vim.fn.delete(home, "rf")
+    assert(ok, err)
+  end
+
+  it("does not report a run done before a slow shell got the command", function()
+    with_bashrc("nap", function()
+      local seen
+      local id = vim.api.nvim_create_autocmd("User", {
+        pattern = "TarminalRunDone",
+        callback = function(ev)
+          seen = seen or helpers.output_count(ev.data.buf, "tarminal_slow")
+        end,
+      })
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      tarminal.exec("echo tarminal_slow", true)
+      vim.wait(8000, function()
+        return seen ~= nil
+      end, 20)
+      vim.api.nvim_del_autocmd(id)
+      assert.equals(1, seen)
+    end)
+  end)
+
+  it("keeps the last output when the next run comes before the prompt", function()
+    -- only the prompt after the first run is slow or ^C would just start it over
+    with_bashrc("PROMPT_COMMAND='[ $((n += 1)) = 2 ] && nap'", function()
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      tarminal.exec("echo tarminal_first", true)
+      local term_buf = find_term_buf()
+      assert.is_true(wait_run_finished(term_buf, 1, "tarminal_first"))
+      tarminal.exec("echo tarminal_second", true)
+      assert.is_true(vim.wait(8000, function()
+        return helpers.output_count(term_buf, "tarminal_second") == 1
+      end, 20))
+      assert.equals(1, helpers.output_count(term_buf, "tarminal_first"))
+    end)
+  end)
 
   it("shows the run command over its output with the file made relative", function()
     local file = vim.fn.tempname() .. ".lua"
