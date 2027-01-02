@@ -322,14 +322,15 @@ local function hooked_shell(cmd, pre)
   return cmd, env, nil
 end
 
----@param name string buffer name like "tarminal://shell"
+---@param name string|nil shown after tarminal:// and as the float title, the shell's own by default
 ---@param hook boolean|nil install the run hook where the shell has one
 ---@return integer|nil buf, integer|nil win
 local function open_shell_term(name, hook)
   local buf = vim.api.nvim_create_buf(true, false)
-  titles[buf] = name:gsub("^tarminal://", "")
-  local win = open_window(buf)
   local cmd, env, install = shell_cmd(config.opts.shell), nil, nil
+  name = name or vim.fn.fnamemodify(cmd[1] or "shell", ":t")
+  titles[buf] = name
+  local win = open_window(buf)
   local pre = hook and vim.fn.tempname()
   if pre then
     cmd, env, install = hooked_shell(cmd, pre)
@@ -361,7 +362,7 @@ local function open_shell_term(name, hook)
   end
   vim.bo[buf].filetype = "tarminal"
   if not config.opts.keep_term_name then
-    pcall(vim.api.nvim_buf_set_name, buf, name)
+    pcall(vim.api.nvim_buf_set_name, buf, "tarminal://" .. name)
   end
 
   return buf, win
