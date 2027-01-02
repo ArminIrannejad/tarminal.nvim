@@ -342,10 +342,10 @@ linger. A quickfix list from anything else is left alone and pushed onto.
                                                      *tarminal-interop*
 tarminal's terminals are plain |:terminal| buffers, so your |TermOpen|
 autocmds apply to them as to any other terminal. They get the `tarminal`
-filetype on top and are named `tarminal://shell` and
-`tarminal://repl:<filetype>`. With `keep_term_name = true` they keep the
-`term://` name Neovim gave them, so `BufEnter term://*` and |TermClose|
-autocmds match them too.
+filetype on top and are named after the shell, like `tarminal://zsh`, and
+`tarminal://repl:<filetype>` for a REPL. With `keep_term_name = true` they
+keep the `term://` name Neovim gave them, so `BufEnter term://*` and
+|TermClose| autocmds match them too.
 
                                                   *b:is_shell* *b:repl_ft*
 tarminal knows its terminals by buffer variables, not the filetype, so

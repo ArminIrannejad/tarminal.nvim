@@ -61,7 +61,7 @@ local function get_or_create_shell_term()
     return buf, term.ensure_window_for_buf(buf)
   end
   local win
-  buf, win = term.open_shell_term("tarminal://shell", true)
+  buf, win = term.open_shell_term(nil, true)
   if not buf then
     return nil
   end

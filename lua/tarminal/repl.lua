@@ -119,7 +119,7 @@ local function get_or_start_repl(ft)
 
   local dir = vim.fn.expand("%:p:h")
   local win
-  buf, win = term.open_shell_term("tarminal://repl:" .. ft)
+  buf, win = term.open_shell_term("repl:" .. ft)
   if not buf then
     return nil
   end
