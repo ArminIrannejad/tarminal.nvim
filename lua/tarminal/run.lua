@@ -118,8 +118,17 @@ local DONE_IDLE = 2
 -- a prompt that marks commands gets longer to report the status itself
 local MARKED_IDLE = 10
 
----@param sent fun(): boolean a slow shell is idle before it even gets the command
-local function watch_done(buf, id, sent)
+-- the shell looks idle from the run until it picks the command up
+---@return boolean
+local function in_flight(buf)
+  local r = state._run
+  if not r or r.buf ~= buf then
+    return false
+  end
+  return not r.sent or (r.pre ~= nil and vim.fn.filereadable(r.pre) == 1)
+end
+
+local function watch_done(buf, id)
   local timer = vim.uv.new_timer()
   local idle, seen_busy = 0, false
   local function stop()
@@ -143,7 +152,8 @@ local function watch_done(buf, id, sent)
         stop()
         return
       end
-      if not sent() then
+      -- a slow shell is idle before it even gets the command
+      if not r.sent then
         return
       end
       if busy or platform.shell_has_child(buf) then
@@ -171,8 +181,10 @@ local function execute_in_shell(cmd, dir, file)
   local code_win = vim.api.nvim_get_current_win()
 
   local existing = term.find_live_terminal("is_shell", true)
+  -- asked before the probe or a command picked up in between is missed
+  local waiting = existing and in_flight(existing)
   local busy = existing and platform.term_busy(existing, true)
-  if busy then
+  if waiting or busy then
     term.ensure_window_for_buf(existing)
     vim.api.nvim_set_current_win(code_win)
     vim.notify("Terminal is busy; interrupt the running command first", vim.log.levels.WARN)
@@ -220,9 +232,9 @@ local function execute_in_shell(cmd, dir, file)
   end
 
   local mask = not config.opts.clear_run and config.opts.mask_run
-  local sent = false
+  local this = { id = state._run_id, buf = term_buf, cmd = cmd, dir = dir }
   local function send()
-    sent = true
+    this.sent = true
     local pre = vim.b[term_buf].run_pre
     if pre and vim.b[term_buf].run_hook then
       local lines = plumbing(os.date("%H:%M:%S"))
@@ -231,6 +243,7 @@ local function execute_in_shell(cmd, dir, file)
         table.insert(lines, 1, m)
       end
       vim.fn.writefile(lines, pre)
+      this.pre = pre
       return cmd
     end
     local steps = plumbing()
@@ -262,11 +275,10 @@ local function execute_in_shell(cmd, dir, file)
   if state._run then
     M.finish(state._run.buf)
   end
-  state._run = { id = state._run_id, buf = term_buf, cmd = cmd, dir = dir, start = vim.uv.hrtime() }
+  this.start = vim.uv.hrtime()
+  state._run = this
   util.emit("TarminalRunStart", { buf = term_buf, cmd = cmd, dir = dir })
-  watch_done(term_buf, state._run_id, function()
-    return sent
-  end)
+  watch_done(term_buf, state._run_id)
 
   term.focus_after_send(term_win, code_win, config.opts.follow_run, banner ~= nil)
 end

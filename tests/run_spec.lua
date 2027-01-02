@@ -646,6 +646,35 @@ describe("tarminal run", function()
     vim.fn.delete(script)
   end)
 
+  for _, state in ipairs({ "fresh", "idle" }) do
+    it("refuses a second run right after the first with a " .. state .. " shell", function()
+      if vim.fn.executable("bash") == 0 then
+        return
+      end
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      if state == "idle" then
+        tarminal.exec("echo tarminal_warm", true)
+        assert.is_true(wait_run_finished(find_term_buf(), 1, "tarminal_warm"))
+      end
+      local warned
+      local orig = vim.notify
+      vim.notify = function(msg) ---@diagnostic disable-line: duplicate-set-field
+        warned = msg
+      end
+      tarminal.exec("sleep 0.2; echo tarminal_first", true)
+      local first_id = tarminal._run_id
+      tarminal.exec("echo tarminal_second", true)
+      vim.notify = orig
+      assert.equals(first_id, tarminal._run_id)
+      assert.is_truthy(warned and warned:find("busy", 1, true))
+      local term_buf = find_term_buf()
+      assert.is_true(vim.wait(8000, function()
+        return helpers.output_count(term_buf, "tarminal_first") == 1
+      end, 20))
+      assert.equals(0, helpers.output_count(term_buf, "tarminal_second"))
+    end)
+  end
+
   it("drops input typed at the prompt before sending a run", function()
     -- both the busy probe and ^C line editing need a job-control shell
     if vim.fn.executable("bash") == 0 then
