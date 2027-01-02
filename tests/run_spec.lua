@@ -14,6 +14,127 @@ describe("tarminal run", function()
 
   helpers.hooks()
 
+  it("reuses a custom terminal tab when running twice from code", function()
+    tarminal.setup({
+      clear_run = false,
+      layout = function()
+        vim.cmd("tabnew")
+        return vim.api.nvim_get_current_win()
+      end,
+    })
+    local code_win = vim.api.nvim_get_current_win()
+    tarminal.exec("echo first_tab_run", true)
+    local buf = find_term_buf()
+    assert.is_true(wait_run_finished(buf, 1, "first_tab_run"))
+    vim.api.nvim_set_current_win(code_win)
+    tarminal.exec("echo second_tab_run", true)
+    assert.equals(2, #vim.api.nvim_list_tabpages())
+    assert.is_true(wait_run_finished(buf, 1, "second_tab_run"))
+  end)
+
+  it("jumps from a custom terminal tab to the last code window", function()
+    local file = vim.fn.resolve(vim.fn.tempname()) .. ".c"
+    vim.fn.writefile({ "int a;", "int b;" }, file)
+    tarminal.setup({
+      close_on_jump = true,
+      layout = function()
+        vim.cmd("tabnew")
+        return vim.api.nvim_get_current_win()
+      end,
+    })
+    local code_win = vim.api.nvim_get_current_win()
+    tarminal.exec("echo " .. vim.fn.shellescape(file .. ":2:1: error: synthetic"), true)
+    local buf = find_term_buf()
+    assert.is_true(wait_run_finished(buf, 1, file .. ":2:1:"))
+    local win = term.find_win_for_buf(buf)
+    if not win then
+      vim.cmd("tablast")
+      win = vim.api.nvim_get_current_win()
+    end
+    vim.api.nvim_set_current_win(win)
+    for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+      if vim.startswith(vim.trim(line), file .. ":2:1:") then
+        vim.api.nvim_win_set_cursor(win, { row, 0 })
+        break
+      end
+    end
+    tarminal.jump_to_error()
+    vim.fn.delete(file)
+    assert.equals(code_win, vim.api.nvim_get_current_win())
+    assert.same({ 2, 0 }, vim.api.nvim_win_get_cursor(0))
+    assert.equals(1, #vim.api.nvim_list_tabpages())
+  end)
+
+  for _, layout in ipairs({ "split", "float" }) do
+    for _, follow in ipairs({ "focus", "none" }) do
+      it("opens a " .. layout .. " in the originating tab with follow_run=" .. follow, function()
+        tarminal.setup({
+          layout = layout,
+          follow_run = follow,
+          clear_run = false,
+          park_on_error = false,
+        })
+        local first_tab = vim.api.nvim_get_current_tabpage()
+        tarminal.exec("echo first_tab_run", true)
+        local buf = find_term_buf()
+        assert.is_true(wait_run_finished(buf, 1, "first_tab_run"))
+        local first_win = term.find_win_for_buf(buf)
+        assert.equals(first_tab, vim.api.nvim_win_get_tabpage(first_win))
+
+        vim.cmd("tabnew")
+        local second_tab = vim.api.nvim_get_current_tabpage()
+        local code_win = vim.api.nvim_get_current_win()
+        tarminal.exec("echo second_tab_run", true)
+        assert.is_true(wait_run_finished(buf, 1, "second_tab_run"))
+
+        assert.equals(second_tab, vim.api.nvim_get_current_tabpage())
+        local second_win = term.find_win_for_buf(buf)
+        assert.is_not_nil(second_win)
+        assert.equals(second_tab, vim.api.nvim_win_get_tabpage(second_win))
+        assert.is_not_equal(first_win, second_win)
+        assert.equals(buf, vim.api.nvim_win_get_buf(first_win))
+        assert.equals(buf, vim.api.nvim_win_get_buf(second_win))
+        assert.equals(layout == "float", vim.api.nvim_win_get_config(second_win).relative ~= "")
+        assert.equals(follow == "focus" and second_win or code_win, vim.api.nvim_get_current_win())
+      end)
+    end
+  end
+
+  it("prefers a local code window when jumping from a custom terminal tab", function()
+    local file = vim.fn.resolve(vim.fn.tempname()) .. ".c"
+    vim.fn.writefile({ "int a;", "int b;" }, file)
+    tarminal.setup({
+      close_on_jump = true,
+      layout = function()
+        vim.cmd("tabnew")
+        return vim.api.nvim_get_current_win()
+      end,
+    })
+    local first_code_win = vim.api.nvim_get_current_win()
+    local first_buf = vim.api.nvim_win_get_buf(first_code_win)
+    tarminal.exec("echo " .. vim.fn.shellescape(file .. ":2:1: error: synthetic"), true)
+    local buf = find_term_buf()
+    assert.is_true(wait_run_finished(buf, 1, file .. ":2:1:"))
+    local term_win = term.find_win_for_buf(buf)
+    local term_tab = vim.api.nvim_get_current_tabpage()
+    vim.cmd("aboveleft new")
+    local local_code_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(term_win)
+    for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+      if vim.startswith(vim.trim(line), file .. ":2:1:") then
+        vim.api.nvim_win_set_cursor(term_win, { row, 0 })
+        break
+      end
+    end
+    tarminal.jump_to_error()
+    vim.fn.delete(file)
+    assert.equals(term_tab, vim.api.nvim_get_current_tabpage())
+    assert.equals(local_code_win, vim.api.nvim_get_current_win())
+    assert.same({ 2, 0 }, vim.api.nvim_win_get_cursor(0))
+    assert.equals(first_buf, vim.api.nvim_win_get_buf(first_code_win))
+    assert.is_false(vim.api.nvim_win_is_valid(term_win))
+  end)
+
   it("automatically compiles and runs compiler-based runners", function()
     tarminal.setup({ time_runs = false, runners = { c = "clang -Wpedantic -Wall" } })
     local build = run.build_runner_command

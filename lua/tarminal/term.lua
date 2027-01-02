@@ -138,8 +138,15 @@ local function find_win_for_buf(buf)
   if not buf then
     return nil
   end
-  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
     if vim.api.nvim_win_get_buf(w) == buf then
+      return w
+    end
+  end
+  -- A custom layout may keep the terminal in its own tab.
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_get_buf(w) == buf and placed[w] and placed[w].kind == "custom" then
       return w
     end
   end
