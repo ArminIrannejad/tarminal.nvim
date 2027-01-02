@@ -1307,6 +1307,41 @@ describe("tarminal run", function()
     end)
   end
 
+  -- a bash whose rc waits without a child process
+  local function with_bashrc(rc, fn)
+    if vim.fn.executable("bash") == 0 then
+      return
+    end
+    local home, old_home = vim.fn.tempname(), vim.env.HOME
+    vim.fn.mkdir(home, "p")
+    vim.fn.system({ "mkfifo", home .. "/fifo" })
+    vim.fn.writefile({ "nap() { read -t 1 <>~/fifo; }", "PS1='ready> '", rc }, home .. "/.bashrc")
+    vim.env.HOME = home
+    local ok, err = pcall(fn)
+    vim.env.HOME = old_home
+    vim.fn.delete(home, "rf")
+    assert(ok, err)
+  end
+
+  it("does not report a run done before a slow shell got the command", function()
+    with_bashrc("nap", function()
+      local seen
+      local id = vim.api.nvim_create_autocmd("User", {
+        pattern = "TarminalRunDone",
+        callback = function(ev)
+          seen = seen or helpers.output_count(ev.data.buf, "tarminal_slow")
+        end,
+      })
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      tarminal.exec("echo tarminal_slow", true)
+      vim.wait(8000, function()
+        return seen ~= nil
+      end, 20)
+      vim.api.nvim_del_autocmd(id)
+      assert.equals(1, seen)
+    end)
+  end)
+
   it("shows the run command over its output with the file made relative", function()
     local file = vim.fn.tempname() .. ".lua"
     vim.fn.writefile({ "print('ok')" }, file)

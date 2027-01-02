@@ -109,7 +109,8 @@ local DONE_IDLE = 2
 -- a prompt that marks commands gets longer to report the status itself
 local MARKED_IDLE = 10
 
-local function watch_done(buf, id)
+---@param sent fun(): boolean a slow shell is idle before it even gets the command
+local function watch_done(buf, id, sent)
   local timer = vim.uv.new_timer()
   local idle, seen_busy = 0, false
   local function stop()
@@ -131,6 +132,9 @@ local function watch_done(buf, id)
       local busy = platform.term_busy(buf)
       if busy == nil then
         stop()
+        return
+      end
+      if not sent() then
         return
       end
       if busy or platform.shell_has_child(buf) then
@@ -204,7 +208,9 @@ local function execute_in_shell(cmd, dir, file)
   end
 
   local mask = not config.opts.clear_run and config.opts.mask_run
+  local sent = false
   local function send()
+    sent = true
     local pre = vim.b[term_buf].run_pre
     if pre and vim.b[term_buf].run_hook then
       local lines = plumbing(os.date("%H:%M:%S"))
@@ -246,7 +252,9 @@ local function execute_in_shell(cmd, dir, file)
   end
   state._run = { id = state._run_id, buf = term_buf, cmd = cmd, dir = dir, start = vim.uv.hrtime() }
   util.emit("TarminalRunStart", { buf = term_buf, cmd = cmd, dir = dir })
-  watch_done(term_buf, state._run_id)
+  watch_done(term_buf, state._run_id, function()
+    return sent
+  end)
 
   term.focus_after_send(term_win, code_win, config.opts.follow_run, banner ~= nil)
 end
