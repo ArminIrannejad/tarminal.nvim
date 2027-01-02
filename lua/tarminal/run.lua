@@ -16,9 +16,10 @@ local last_content_row = term.last_content_row
 -- a printf that erases the echoed prompt line so only the shown command remains
 -- the prompt is read off the screen so a miscount just leaves the echo
 -- rows from a cancelled prompt down to the current one are wiped as well
+---@param old_line string|nil text of old_row when it may be output with no prompt under it yet
 ---@param rest string|nil plumbing typed after the printf when no hook runs it
 ---@return string|nil
-local function mask_echo(buf, win, old_row, cmd, rest)
+local function mask_echo(buf, win, old_row, old_line, cmd, rest)
   local row = last_content_row(buf)
   local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1]
   if not line or not vim.api.nvim_win_is_valid(win) then
@@ -30,7 +31,15 @@ local function mask_echo(buf, win, old_row, cmd, rest)
   if vim.fn.strdisplaywidth(line) >= width - 1 then
     line = line:match("^(.-%S)%s%s+%S.-$") or line
   end
-  local prompt = vim.fn.strdisplaywidth((line:gsub("%s+$", "")))
+  line = line:gsub("%s+$", "")
+  -- ^C lands on a prompt but leaves finished output as it was so keep that row
+  if old_line and old_row > 0 then
+    local now = vim.api.nvim_buf_get_lines(buf, old_row - 1, old_row, false)[1]
+    if now == old_line and now:gsub("%s+$", "") ~= line then
+      old_row = old_row + 1
+    end
+  end
+  local prompt = vim.fn.strdisplaywidth(line)
   local above = old_row > 0 and old_row < row and row - old_row or 0
   local rows, mask = 1, nil
   for _ = 1, 3 do
@@ -188,6 +197,9 @@ local function execute_in_shell(cmd, dir, file)
   -- the banner is not unique per run so the pre-send content row keeps
   -- a stale banner from an earlier run out of the search
   local start_row = config.opts.clear_run and 0 or last_content_row(term_buf)
+  -- the last run may have printed its output but not be back at the prompt
+  local pending = state._run and state._run.buf == term_buf
+  local start_line = pending and vim.api.nvim_buf_get_lines(term_buf, start_row - 1, start_row, false)[1] or nil
   local shown = "$ " .. display_cmd(cmd, dir)
   -- a kept run without a banner still needs a row between it and the last
   local lead = not banner and not config.opts.clear_run and "\\n" or ""
@@ -214,7 +226,7 @@ local function execute_in_shell(cmd, dir, file)
     local pre = vim.b[term_buf].run_pre
     if pre and vim.b[term_buf].run_hook then
       local lines = plumbing(os.date("%H:%M:%S"))
-      local m = mask and mask_echo(term_buf, term_win, start_row, cmd)
+      local m = mask and mask_echo(term_buf, term_win, start_row, start_line, cmd)
       if m then
         table.insert(lines, 1, m)
       end
@@ -224,7 +236,7 @@ local function execute_in_shell(cmd, dir, file)
     local steps = plumbing()
     steps[#steps + 1] = cmd
     local full = table.concat(steps, " && ")
-    local m = mask and start_row > 0 and mask_echo(term_buf, term_win, start_row, cmd, full)
+    local m = mask and start_row > 0 and mask_echo(term_buf, term_win, start_row, start_line, cmd, full)
     return m and m .. " && " .. full or full
   end
 

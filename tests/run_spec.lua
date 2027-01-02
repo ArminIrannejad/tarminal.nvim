@@ -1342,6 +1342,21 @@ describe("tarminal run", function()
     end)
   end)
 
+  it("keeps the last output when the next run comes before the prompt", function()
+    -- only the prompt after the first run is slow or ^C would just start it over
+    with_bashrc("PROMPT_COMMAND='[ $((n += 1)) = 2 ] && nap'", function()
+      tarminal.setup({ clear_run = false, park_on_error = false, follow_run = "none", shell = "bash" })
+      tarminal.exec("echo tarminal_first", true)
+      local term_buf = find_term_buf()
+      assert.is_true(wait_run_finished(term_buf, 1, "tarminal_first"))
+      tarminal.exec("echo tarminal_second", true)
+      assert.is_true(vim.wait(8000, function()
+        return helpers.output_count(term_buf, "tarminal_second") == 1
+      end, 20))
+      assert.equals(1, helpers.output_count(term_buf, "tarminal_first"))
+    end)
+  end)
+
   it("shows the run command over its output with the file made relative", function()
     local file = vim.fn.tempname() .. ".lua"
     vim.fn.writefile({ "print('ok')" }, file)
