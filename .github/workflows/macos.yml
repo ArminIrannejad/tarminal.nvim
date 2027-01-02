@@ -1,0 +1,25 @@
+name: macOS
+
+# Hosted macOS runners are scarce and jobs get cancelled after 15 minutes in
+# the queue, so this stays off pushes and pull requests. Run it by hand before
+# a release: gh workflow run macos.yml
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # the stated minimum and the current release
+        neovim: [v0.10.4, stable]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.neovim }}
+      - run: make test
